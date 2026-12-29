@@ -23,7 +23,7 @@ import NIOConcurrencyHelpers
 /// they're connecting to — they don't require the certificate to have been
 /// chosen "for" their specific SNI value — so this satisfies certificate
 /// validation for every covered host equally.
-final class CertificateAuthority {
+@_spi(testable) public final class CertificateAuthority {
     /// Covers small clock differences and certificate timestamp precision.
     private static let validitySkewAllowance: TimeInterval = 5 * 60
 
@@ -35,7 +35,7 @@ final class CertificateAuthority {
     private var knownHosts: Set<String> = []
     private var cachedContext: NIOSSLContext?
 
-    init(storageDirectory: URL) throws {
+    public init(storageDirectory: URL) throws {
         self.storageDirectory = storageDirectory
         try FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
 
@@ -58,7 +58,7 @@ final class CertificateAuthority {
     /// whatever machine's browser you're pointing at the proxy. Never share
     /// the accompanying `.key.pem` file; it can sign a certificate for any
     /// domain, for anyone who has it.
-    var rootCertificatePath: String {
+    public var rootCertificatePath: String {
         storageDirectory.appendingPathComponent("ReedPipeRootCA.pem").path
     }
 
@@ -67,7 +67,7 @@ final class CertificateAuthority {
     /// NIOSSLContext if it isn't yet covered. Returns the context to use
     /// for the TLS handshake with this (and every other currently-covered)
     /// host.
-    func context(for host: String) throws -> NIOSSLContext {
+    public func context(for host: String) throws -> NIOSSLContext {
         try lock.withLock {
             if cachedContext == nil || !knownHosts.contains(host) {
                 knownHosts.insert(host)

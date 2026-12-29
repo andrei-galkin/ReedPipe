@@ -27,14 +27,16 @@ final class FrontendHandler: ChannelInboundHandler, RemovableChannelHandler {
 
     private let certificateAuthority: CertificateAuthority?
     private let bypassManager: BypassManager?
+    private let upstreamTrustRoots: NIOSSLTrustRoots
 
     private var requestHead: HTTPRequestHead?
     private var requestBodyBytes: [UInt8] = []
     private var startTime: Date?
 
-    init(certificateAuthority: CertificateAuthority?, bypassManager: BypassManager?) {
+    init(certificateAuthority: CertificateAuthority?, bypassManager: BypassManager?, upstreamTrustRoots: NIOSSLTrustRoots) {
         self.certificateAuthority = certificateAuthority
         self.bypassManager = bypassManager
+        self.upstreamTrustRoots = upstreamTrustRoots
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -222,7 +224,13 @@ final class FrontendHandler: ChannelInboundHandler, RemovableChannelHandler {
             .flatMap { channel.pipeline.addHandler(sslHandler) }
             .flatMap { channel.pipeline.addHandler(HTTPResponseEncoder()) }
             .flatMap { channel.pipeline.addHandler(ByteToMessageHandler(HTTPRequestDecoder())) }
-            .flatMap { channel.pipeline.addHandler(TunneledHTTPHandler(tunnelHost: host, tunnelPort: port)) }
+            .flatMap {
+                channel.pipeline.addHandler(TunneledHTTPHandler.init(
+                    tunnelHost: host,
+                    tunnelPort: port,
+                    upstreamTrustRoots: self.upstreamTrustRoots
+                ))
+            }
             .whenFailure { _ in
                 channel.close(promise: nil)
             }

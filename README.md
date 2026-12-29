@@ -63,14 +63,15 @@ ReedPipe/
 ├── Scripts/
 │   └── generate-test-traffic.sh
 └── Tests/
-    └── CoreTests/
+    ├── CoreTests/
+    └── ProxyTests/
 ```
 
 ## Requirements
 
 - Swift 6.2 or newer. The project is currently validated with Swift 6.2.
 - A WebAssembly Swift SDK matching the installed Swift toolchain.
-- `curl` for the smoke test.
+- `curl` for the local proxy tests and public smoke test.
 - Python 3 or another static HTTP server for the browser frontend.
 
 ## Quick start
@@ -325,21 +326,37 @@ longer needed.
 
 ## Tests
 
-Run the Core model, encoding, formatting, and JSON round-trip tests:
+Run the full suite from the repository root with `curl` on your path.
 
 ```bash
-swift test --filter CoreTests
+swift test
 ```
 
-Validate the traffic script without sending requests:
+- `swift test --filter CoreTests` covers frame serialization, body encoding,
+  and response formatting.
+- `swift test --filter ProxyTests` checks concurrent subscriptions and
+  broadcasts. It also sends requests through a real proxy to local HTTP and
+  HTTPS servers and compares curl's results with the WebSocket feed. Failure
+  cases include an upstream disconnect and an untrusted HTTPS certificate.
 
-```bash
-bash -n Scripts/generate-test-traffic.sh
-```
+The proxy tests use loopback sockets, OS-assigned ports, and temporary CAs.
+They leave `~/.reedpipe` and the system trust store alone. No running proxy,
+browser, or public test site is required.
+
+[GitHub Actions](.github/workflows/ci.yml) builds the native proxy and runs
+`swift test` on pushes and pull requests. A parallel job builds the WebAssembly
+frontend and checks that the browser bundle contains both `Frontend.wasm` and
+`index.js`. The public smoke test is optional. To check its syntax locally
+without sending requests, run `bash -n Scripts/generate-test-traffic.sh`.
 
 ## License
 
 ReedPipe is available under the MIT License. See [LICENSE](LICENSE).
+
+The [Swift style guide](Documentation/Style/Swift.md) comes from
+[Dollup](https://github.com/tayloraswift/dollup/blob/288c5cd5f6c872e49bcabaa98f497fbd64fee949/Agent/Swift.md)
+under the [Apache License 2.0](Documentation/Style/DOLLUP-LICENSE).
+See the [upstream notice](Documentation/Style/DOLLUP-NOTICE).
 
 ## Acknowledgements
 

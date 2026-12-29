@@ -9,43 +9,42 @@ import NIOConcurrencyHelpers
 /// which run on that connection's own event loop; `broadcast` is called from
 /// `FrameSink.emit`, which can run on any of the proxy's event loops. All of
 /// that is why `channels` is behind a lock rather than assumed single-threaded.
-final class FrameBroadcaster {
-    static let shared = FrameBroadcaster()
+@_spi(testable) public final class FrameBroadcaster: Sendable {
+    static let shared: FrameBroadcaster = .init()
 
-    private let lock = NIOLock()
-    private var channels: [ObjectIdentifier: Channel] = [:]
+    private let channels: NIOLockedValueBox<[ObjectIdentifier: Channel]> = .init([:])
 
-    private init() {}
-
-    func register(_ channel: Channel) {
-        lock.withLock {
-            channels[ObjectIdentifier(channel)] = channel
+    public init() {}
+}
+extension FrameBroadcaster {
+    public func register(_ channel: Channel) {
+        self.channels.withLockedValue {
+            $0[ObjectIdentifier.init(channel)] = channel
         }
     }
 
-    func unregister(_ channel: Channel) {
-        _ = lock.withLock {
-            channels.removeValue(forKey: ObjectIdentifier(channel))
+    public func unregister(_ channel: Channel) {
+        self.channels.withLockedValue {
+            $0[ObjectIdentifier.init(channel)] = nil
         }
     }
 
     /// Sends `text` as a single WebSocket text frame to every connected client.
     /// Safe to call with zero clients connected (e.g. before the frontend has
     /// opened its socket) — it's just a no-op in that case.
-    func broadcast(text: String) {
-        let targets = lock.withLock { Array(channels.values) }
+    public func broadcast(text: String) {
+        let targets: [Channel] = self.channels.withLockedValue { .init($0.values) }
         guard !targets.isEmpty else { return }
 
-        for channel in targets {
-            var buffer = channel.allocator.buffer(capacity: text.utf8.count)
-            buffer.writeString(text)
-            let frame = WebSocketFrame(fin: true, opcode: .text, data: buffer)
+        for channel: Channel in targets {
+            let buffer: ByteBuffer = channel.allocator.buffer(string: text)
+            let frame: WebSocketFrame = .init(fin: true, opcode: .text, data: buffer)
             channel.writeAndFlush(frame, promise: nil)
         }
     }
 
     /// Test/diagnostic helper — how many WebSocket clients are currently connected.
-    var connectedCount: Int {
-        lock.withLock { channels.count }
+    public var connectedCount: Int {
+        self.channels.withLockedValue { $0.count }
     }
 }

@@ -18,14 +18,16 @@ final class TunneledHTTPHandler: ChannelInboundHandler {
 
     private let tunnelHost: String
     private let tunnelPort: Int
+    private let upstreamTrustRoots: NIOSSLTrustRoots
 
     private var requestHead: HTTPRequestHead?
     private var requestBodyBytes: [UInt8] = []
     private var startTime: Date?
 
-    init(tunnelHost: String, tunnelPort: Int) {
+    init(tunnelHost: String, tunnelPort: Int, upstreamTrustRoots: NIOSSLTrustRoots) {
         self.tunnelHost = tunnelHost
         self.tunnelPort = tunnelPort
+        self.upstreamTrustRoots = upstreamTrustRoots
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -72,7 +74,8 @@ final class TunneledHTTPHandler: ChannelInboundHandler {
             .connectTimeout(ProxyTimeouts.connect)
             .channelInitializer { channel in
                 do {
-                    let tlsConfig: TLSConfiguration = .makeClientConfiguration()
+                    var tlsConfig: TLSConfiguration = .makeClientConfiguration()
+                    tlsConfig.trustRoots = self.upstreamTrustRoots
                     let sslContext: NIOSSLContext = try .init(configuration: tlsConfig)
                     let sslHandler: NIOSSLClientHandler = try .init(
                         context: sslContext,

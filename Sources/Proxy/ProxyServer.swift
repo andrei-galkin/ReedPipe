@@ -1,16 +1,18 @@
 import Foundation
 import NIO
 import NIOHTTP1
+import NIOSSL
 import NIOWebSocket
 import Core
 
 /// Bootstraps the client-facing HTTP server. Kept as its own type (rather than
 /// inlined in Main.swift) so the WebSocket upgrade path added here shares the
 /// same childChannelInitializer as the proxy traffic path.
-final class ProxyServer {
+@_spi(testable) public final class ProxyServer {
     private let group: EventLoopGroup
     private let certificateAuthority: CertificateAuthority
-    private let bypassManager: BypassManager
+    private let bypassManager: BypassManager?
+    private let upstreamTrustRoots: NIOSSLTrustRoots
 
     /// Path frontend clients connect to for the live frame feed, e.g.
     /// ws://127.0.0.1:8080/ws. Proxied traffic (absolute-form requests like
@@ -18,13 +20,31 @@ final class ProxyServer {
     /// coexist on the same port.
     static let webSocketPath = "/ws"
 
-    init(group: EventLoopGroup, certificateAuthority: CertificateAuthority, bypassManager: BypassManager) {
+    init(
+        group: EventLoopGroup,
+        certificateAuthority: CertificateAuthority,
+        bypassManager: BypassManager?,
+        upstreamTrustRoots: NIOSSLTrustRoots = .default
+    ) {
         self.group = group
         self.certificateAuthority = certificateAuthority
         self.bypassManager = bypassManager
+        self.upstreamTrustRoots = upstreamTrustRoots
+    }
+}
+
+extension ProxyServer {
+    /// Isolate loopback tests from system trust and user-configured bypass hosts.
+    public convenience init(group: EventLoopGroup, certificateAuthority: CertificateAuthority, originCA: String) {
+        self.init(
+            group: group,
+            certificateAuthority: certificateAuthority,
+            bypassManager: nil,
+            upstreamTrustRoots: .file(originCA)
+        )
     }
 
-    func start(host: String, port: Int) -> EventLoopFuture<Channel> {
+    public func start(host: String, port: Int) -> EventLoopFuture<Channel> {
         // withPipeliningAssistance/withErrorHandling/withOutboundHeaderValidation
         // are all explicitly disabled here. This isn't just trimming unused
         // features: FrontendHandler.upgradeToTLS (for CONNECT/HTTPS) removes
@@ -56,7 +76,7 @@ final class ProxyServer {
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { [certificateAuthority, bypassManager] channel in
+            .childChannelInitializer { [certificateAuthority, bypassManager, upstreamTrustRoots] (channel: Channel) in
                 channel.pipeline.configureHTTPServerPipeline(
                     withPipeliningAssistance: false,
                     withServerUpgrade: upgradeConfig,
@@ -65,7 +85,11 @@ final class ProxyServer {
                 ).flatMap {
                     // Requests that didn't upgrade (i.e. proxied HTTP/HTTPS
                     // traffic) fall through to the normal proxy path.
-                    channel.pipeline.addHandler(FrontendHandler(certificateAuthority: certificateAuthority, bypassManager: bypassManager))
+                    channel.pipeline.addHandler(FrontendHandler.init(
+                        certificateAuthority: certificateAuthority,
+                        bypassManager: bypassManager,
+                        upstreamTrustRoots: upstreamTrustRoots
+                    ))
                 }
             }
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)

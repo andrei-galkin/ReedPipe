@@ -1,0 +1,46 @@
+name: ReedPipe CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proxy:
+    name: Build Proxy and run local tests
+    runs-on: ubuntu-24.04
+    container: swift:6.2.0-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ensure curl is available for loopback tests
+        run: |
+          if ! command -v curl; then
+            apt-get update
+            apt-get install -y --no-install-recommends curl
+          fi
+      - run: swift build --product Proxy
+      - run: swift test
+
+  frontend:
+    name: Build and package WebAssembly frontend
+    runs-on: ubuntu-24.04
+    container: swift:6.2.0-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install matching Swift 6.2 WebAssembly SDK
+        run: |
+          swift sdk install \
+            https://download.swift.org/swift-6.2-release/wasm-sdk/swift-6.2-RELEASE/swift-6.2-RELEASE_wasm.artifactbundle.tar.gz \
+            --checksum fe4e8648309fce86ea522e9e0d1dc48e82df6ba6e5743dbf0c53db8429fb5224
+      - name: Build Frontend and check browser bundle
+        run: |
+          swift package --scratch-path .build/wasm --swift-sdk swift-6.2-RELEASE_wasm \
+            js --use-cdn --product Frontend
+          bundle=.build/wasm/plugins/PackageToJS/outputs/Package
+          test -s "$bundle/Frontend.wasm"
+          test -s "$bundle/index.js"
